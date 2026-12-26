@@ -1,17 +1,33 @@
 name: Sync to Hugging Face Hub
-on:
-  schedule:
-    - cron: "0 0 * * 0"  # weekly at 00:00 UTC on Sunday
 
+on:
+  push:
+    branches: [main]
+  workflow_call:  # pipeline.yml, whose own pushes do not start this workflow
+    secrets:
+      HF_TOKEN:
+        required: true
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
   sync:
+    needs: tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: main
       - uses: huggingface/hub-sync@v0.3.0
         with:
           github_repo_id: ${{ github.repository }}
           huggingface_repo_id: ai-econ-lab/months
           hf_token: ${{ secrets.HF_TOKEN }}
+          exclude: |
+            pipeline/*
+            tests/*
