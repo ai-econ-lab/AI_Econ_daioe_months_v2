@@ -89,7 +89,7 @@ Grey boxes are data and code, white boxes are steps, and purple boxes are what u
 
 - **Data:** every day, `pipeline.yml` rebuilds the dataset and checks it. If the data changed, it updates `data/` and publishes a new release.
 - **App:** every change to `main` is tested and then sent to the live app. To change something, open a pull request to `main`.
-- **Look:** `sync_brand.yml` copies the lab's colors and logo from [ai-econ-lab/brand](https://github.com/ai-econ-lab/brand) every day.
+- **Look:** `sync_brand.yml` copies the lab's colors and logo from [ai-econ-lab/brand](https://github.com/ai-econ-lab/brand) every day. These changes reach the live app with the next daily run of `pipeline.yml`.
 
 | Folder | Content |
 | --- | --- |

@@ -167,7 +167,8 @@ def build_count_chart(
     """
     Build a line chart of monthly employment; see ``build_change_chart``.
 
-    Months that SCB suppresses are gaps in the line.
+    Months that SCB suppresses are gaps in the line, unless ``smooth`` is used:
+    the average then covers the other months.
     """
     if df.is_empty():
         return message_figure()

@@ -17,7 +17,7 @@ This dashboard brings together monthly employment statistics from Statistics Swe
 - **Occupation level**: SSYK 2012 major groups (1-digit classification, 9 categories)
 - **Time range**: {MONTH_EARLIEST} to {MONTH_LATEST}, updated monthly
 - **Employment unit**: thousands of people (e.g. 150 = 150,000)
-- **Missing values**: where SCB suppresses an estimate for a small group in a month (five months for women in the agricultural, horticultural, forestry and fishery group), the value is left blank, not shown as zero
+- **Missing values**: where SCB suppresses an estimate for a small group in a month (so far only for women in the agricultural, horticultural, forestry and fishery group), the value is left blank, not shown as zero. The total for all genders then covers men only, so it looks lower in those months. The 3-month moving average uses the months that have a value
 - **Exposure gaps**: DAIOE has no image comprehension scores for 2015, so that sub-domain is left out of the exposure charts for that year
 
 ---

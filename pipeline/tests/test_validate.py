@@ -102,8 +102,8 @@ def test_implausible_employment_fails(dataset: pl.DataFrame) -> None:
 
 
 def in_month(month: str) -> pl.Expr:
-    """Select women in occupation group 6, SCB's smallest, in one month."""
-    row = {"code_1": "6", "sex": "women", "month": month}
+    """Select women in the largest group, which SCB does not suppress, in one month."""
+    row = {"code_1": "2", "sex": "women", "month": month}
     return pl.all_horizontal(pl.col(name) == value for name, value in row.items())
 
 
@@ -123,8 +123,8 @@ def test_wrong_changes_fail(dataset: pl.DataFrame, column: str) -> None:
     wrong = pl.when(later | first).then(0.5).otherwise(column).alias(column)
     [failure] = check_values(dataset.with_columns(wrong))
     assert failure.startswith(f"{column}: 2 rows")
-    assert "6 women 2015-Jan: 0.5, expected None" in failure
-    assert "6 women 2020-Jan: 0.5, expected" in failure
+    assert "2 women 2015-Jan: 0.5, expected None" in failure
+    assert "2 women 2020-Jan: 0.5, expected" in failure
 
 
 def test_percent_change_from_zero_must_be_missing(dataset: pl.DataFrame) -> None:
@@ -175,7 +175,7 @@ def test_lost_employment_needs_acceptance(dataset: pl.DataFrame) -> None:
     fewer = dataset.with_columns(figure)
     [failure] = check_against_previous(fewer, dataset)
     assert failure.startswith("lost employment: 1 rows have no emp_count")
-    assert "6 women 2020-Mar" in failure
+    assert "2 women 2020-Mar" in failure
     assert check_against_previous(fewer, dataset, accept_revisions=True) == []
 
 
