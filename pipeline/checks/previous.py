@@ -8,6 +8,10 @@ from checks import CARRIED_FORWARD, DATE, EXAMPLES, KEY, REQUIRED
 # Largest relative change in the employment of an occupation group, in a month
 # already deployed, that passes without a person accepting it.
 MAX_REVISION = 0.10
+HOW_TO_ACCEPT = (
+    'If SCB revised its figures, start the workflow "Update the data" by hand '
+    'with "Accept revised employment" ticked (--accept-revisions)'
+)
 
 
 def last_observed_year(df: pl.DataFrame) -> int | None:
@@ -72,7 +76,7 @@ def check_lost_employment(df: pl.DataFrame, previous: pl.DataFrame) -> list[str]
     examples = "; ".join(" ".join(row) for row in lost.head(EXAMPLES)[KEY].rows())
     message = (
         f"lost employment: {lost.height} rows have no emp_count but do in the "
-        f"deployed data ({examples})"
+        f"deployed data ({examples}). {HOW_TO_ACCEPT}"
     )
     return [message]
 
@@ -107,8 +111,7 @@ def check_revisions(df: pl.DataFrame, previous: pl.DataFrame) -> list[str]:
     message = (
         f"employment changed by more than {MAX_REVISION:.0%} in {revised.height} "
         "occupation group-months already deployed, largest first (thousands): "
-        f'{largest}. If SCB revised its figures, start the workflow "Update the '
-        'data" by hand with "Accept revised employment" ticked (--accept-revisions)'
+        f"{largest}. {HOW_TO_ACCEPT}"
     )
     return [message]
 
@@ -126,7 +129,8 @@ def check_against_previous(
     previous : pl.DataFrame
         Dataset deployed now.
     accept_revisions : bool
-        Whether to allow large changes in employment already deployed.
+        Whether to allow large changes in employment already deployed, and
+        figures that SCB no longer publishes.
 
     Returns
     -------
@@ -152,8 +156,8 @@ def check_against_previous(
             f"latest month {latest:%Y-%b} is older than the deployed "
             f"{deployed_latest:%Y-%b}"
         )
-    failures += check_lost_employment(df, previous)
     failures += check_scores(df, previous)
     if not accept_revisions:
+        failures += check_lost_employment(df, previous)
         failures += check_revisions(df, previous)
     return failures

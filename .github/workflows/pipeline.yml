@@ -12,8 +12,8 @@ on:
     inputs:
       accept_revisions:
         description: >-
-          Accept revised employment: publish even if SCB changed an occupation group
-          by more than 10% in a month already published
+          Accept revised employment: publish even if SCB removed a figure, or
+          changed an occupation group by more than 10%, in a month already published
         type: boolean
         default: false
 

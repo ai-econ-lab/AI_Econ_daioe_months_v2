@@ -169,18 +169,14 @@ def test_new_months_and_figures_pass(dataset: pl.DataFrame) -> None:
     assert check_against_previous(dataset, earlier) == []
 
 
-def test_lost_employment_fails(dataset: pl.DataFrame) -> None:
-    """A deployed figure may not go missing, also when revisions are accepted."""
+def test_lost_employment_needs_acceptance(dataset: pl.DataFrame) -> None:
+    """A deployed figure may only go missing if a person accepts it."""
     figure = pl.when(~in_month("2020-Mar")).then("emp_count").alias("emp_count")
-    for accept in (False, True):
-        assert check_against_previous(
-            dataset.with_columns(figure), dataset, accept_revisions=accept
-        ) == [
-            (
-                "lost employment: 1 rows have no emp_count but do in the "
-                "deployed data (6 women 2020-Mar)"
-            )
-        ]
+    fewer = dataset.with_columns(figure)
+    [failure] = check_against_previous(fewer, dataset)
+    assert failure.startswith("lost employment: 1 rows have no emp_count")
+    assert "6 women 2020-Mar" in failure
+    assert check_against_previous(fewer, dataset, accept_revisions=True) == []
 
 
 def test_lost_scores_fail(dataset: pl.DataFrame) -> None:

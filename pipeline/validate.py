@@ -9,7 +9,8 @@ Usage, from pipeline/:
     uv run python validate.py ../data/scb_months_lvl1.parquet
     uv run python validate.py NEW.parquet --previous DEPLOYED.parquet
 
-Add --accept-revisions to allow large changes in employment already deployed.
+Add --accept-revisions to allow large changes in employment already deployed, and
+figures that SCB no longer publishes.
 """
 
 import argparse
@@ -31,7 +32,7 @@ def main() -> None:
     parser.add_argument(
         "--accept-revisions",
         action="store_true",
-        help="allow large changes in employment already deployed",
+        help="allow large changes and missing figures in employment already deployed",
     )
     args = parser.parse_args()
 
