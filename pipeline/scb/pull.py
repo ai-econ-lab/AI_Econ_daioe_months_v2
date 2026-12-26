@@ -25,6 +25,8 @@ def clean_table(
     """
     Turn SCB's response into one row per occupation, sex and month.
 
+    The sexes are men, women and SCB's own total of both.
+
     Parameters
     ----------
     rows : list[dict[str, list[str]]]
@@ -63,7 +65,7 @@ def clean_table(
 
 def fetch_table(spec: TableSpec) -> pl.DataFrame:
     """
-    Download employment for all occupations and months, by sex.
+    Download employment for all occupations and months, by sex and in total.
 
     Parameters
     ----------
@@ -91,8 +93,6 @@ def fetch_table(spec: TableSpec) -> pl.DataFrame:
         msg = f"'{DEGREE_OF_ATTACHMENT}' is not in {variables[attachment]}"
         raise ValueError(msg)
 
-    # Men and women; the third label is their total.
-    sexes = variables[sex][:2]
     scb.set_query(
         **{
             # pyscbwrapper expects variable names without spaces.
@@ -101,7 +101,9 @@ def fetch_table(spec: TableSpec) -> pl.DataFrame:
             month: variables[month],
             # The second one is the margin of error.
             observations: variables[observations][0],
-            sex: sexes,
+            # Men, women and their total, which SCB also publishes in months when
+            # one of the two is too uncertain to publish.
+            sex: variables[sex],
         },
     )
 
@@ -112,5 +114,5 @@ def fetch_table(spec: TableSpec) -> pl.DataFrame:
     return clean_table(
         scb.get_data()["data"],
         occupations=dict(zip(codes["Yrke"], variables[occupation], strict=True)),
-        sexes=dict(zip(codes["Kon"], sexes, strict=True)),
+        sexes=dict(zip(codes["Kon"], variables[sex], strict=True)),
     )

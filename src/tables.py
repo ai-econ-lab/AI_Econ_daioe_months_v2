@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 _COLUMN_NAMES: dict[str, str] = {
     "code_1": "SSYK Major Group",
     "emp_count": "Employment ('000)",
+    "emp_total": "Employment, Men and Women ('000)",
     "daioe_carried_forward": "AI Scores Copied From Last DAIOE Year",
 } | {
     f"{prefix}chg_{lag}m": f"Emp Change {lag}mo ({unit})"

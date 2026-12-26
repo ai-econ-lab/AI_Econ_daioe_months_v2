@@ -28,7 +28,9 @@ def test_published_dataset_passes(dataset: pl.DataFrame) -> None:
     assert check_against_previous(dataset, dataset) == []
 
 
-@pytest.mark.parametrize("column", ["emp_count", "chg_3m", "daioe_carried_forward"])
+@pytest.mark.parametrize(
+    "column", ["emp_count", "emp_total", "chg_3m", "daioe_carried_forward"]
+)
 def test_missing_required_column_fails(dataset: pl.DataFrame, column: str) -> None:
     """Both checks report a missing column instead of crashing on it."""
     shorter = dataset.drop(column)
@@ -99,6 +101,32 @@ def test_implausible_employment_fails(dataset: pl.DataFrame) -> None:
     tripled = dataset.with_columns(count * 2.7)
     assert "emp_count has negative values" in check_values(negative)
     assert any("total employment outside" in f for f in check_values(tripled))
+
+
+def test_totals_must_match_men_and_women(dataset: pl.DataFrame) -> None:
+    """A wrong total, a missing one and one that differs by sex are reported."""
+    march = (pl.col("code_1") == "2") & (pl.col("month") == "2020-Mar")
+    total = pl.col("emp_total")
+    for rows, value in (
+        (march, total + 0.3),
+        (march, total - 0.3),
+        (march, None),
+        (march & (pl.col("sex") == "men"), total + 0.1),
+    ):
+        wrong = pl.when(rows).then(value).otherwise(total).alias("emp_total")
+        [failure] = check_values(dataset.with_columns(wrong))
+        assert failure.startswith("emp_total: 1 occupation group-months")
+        assert "2 in 2020-Mar" in failure
+
+
+def test_total_without_women_is_at_least_men(dataset: pl.DataFrame) -> None:
+    """Men only is what the total must not be lower than."""
+    women = pl.when(~in_month("2020-Mar")).then("emp_count").alias("emp_count")
+    fewer = dataset.with_columns(women)
+    too_low = pl.when(pl.col("month") != "2020-Mar").then("emp_total").otherwise(1.0)
+    assert not [f for f in check_values(fewer) if f.startswith("emp_total")]
+    low = check_values(fewer.with_columns(too_low.alias("emp_total")))
+    assert [f for f in low if f.startswith("emp_total: 9 occupation group-months")]
 
 
 def in_month(month: str) -> pl.Expr:
@@ -178,6 +206,13 @@ def test_lost_employment_needs_acceptance(dataset: pl.DataFrame) -> None:
     assert "2 women 2020-Mar" in failure
     assert check_against_previous(fewer, dataset, accept_revisions=True) == []
 
+    march = pl.col("month") == "2020-Mar"
+    no_total = dataset.with_columns(
+        pl.when(~march).then("emp_total").alias("emp_total")
+    )
+    [failure] = check_against_previous(no_total, dataset)
+    assert failure.startswith("lost employment: 18 rows have no emp_total")
+
 
 def test_lost_scores_fail(dataset: pl.DataFrame) -> None:
     """Scores may not disappear; new ones may appear."""
@@ -208,9 +243,9 @@ def test_last_observed_year_may_not_go_back(dataset: pl.DataFrame) -> None:
 def test_deployed_data_of_the_old_pipeline_can_be_compared(
     dataset: pl.DataFrame,
 ) -> None:
-    """The old datasets lack daioe_carried_forward or have it as a number."""
+    """The old datasets lack two columns, or have the flag as a number."""
     flag = pl.col("daioe_carried_forward")
-    without = dataset.drop("daioe_carried_forward")
+    without = dataset.drop("daioe_carried_forward", "emp_total")
     number = dataset.with_columns(flag.cast(pl.Float64))
     older = dataset.with_columns(flag | (pl.col("year") > 2020))
     assert check_against_previous(dataset, without) == []

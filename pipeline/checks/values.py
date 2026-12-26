@@ -12,13 +12,17 @@ from checks import CHANGE_MONTHS, DATE, EXAMPLES, GUARD_METRIC
 TOTAL_EMPLOYMENT_BOUNDS = (3_000, 8_000)
 # Allowed difference between a change and the one computed here, for float noise.
 TOLERANCE = 1e-6
+# SCB rounds men, women and their total separately, to one decimal, so the total
+# can differ by 0.1 from the sum.
+ROUNDING = 0.15
 
 
 def check_values(df: pl.DataFrame) -> list[str]:
-    """Check value ranges, employment, its changes and missing scores."""
+    """Check value ranges, employment, its totals and changes, and missing scores."""
     return (
         check_ranges(df)
         + check_employment(df)
+        + check_totals(df)
         + check_changes(df)
         + check_missing_scores(df)
     )
@@ -62,6 +66,43 @@ def check_employment(df: pl.DataFrame) -> list[str]:
             f"thousand (range {outside.min():,.0f}-{outside.max():,.0f})"
         )
     return failures
+
+
+def check_totals(df: pl.DataFrame) -> list[str]:
+    """
+    Check SCB's totals against the figures for men and women.
+
+    When SCB publishes only one of the two, the total has to be at least that.
+    """
+    total, known = pl.col("emp_total"), pl.col("known")
+    complete = pl.col("figures") == pl.col("rows")
+    wrong = (
+        df.group_by("code_1", "month")
+        .agg(
+            pl.len().alias("rows"),
+            pl.col("emp_count").count().alias("figures"),
+            pl.col("emp_count").sum().alias("known"),
+            total.n_unique().alias("totals"),
+            total.first(),
+        )
+        .filter(
+            (pl.col("totals") > 1)
+            | (complete & total.is_null())
+            | (total < known - ROUNDING)
+            | (complete & (total > known + ROUNDING))
+        )
+        .sort("code_1", DATE)
+    )
+    if wrong.is_empty():
+        return []
+    examples = "; ".join(
+        f"{code} in {month}: total {found}, men and women {expected:.1f}"
+        for code, month, found, expected in wrong.head(EXAMPLES)
+        .select("code_1", "month", total, known)
+        .rows()
+    )
+    count = f"{wrong.height} occupation group-months"
+    return [f"emp_total: {count} do not match emp_count ({examples})"]
 
 
 def check_changes(df: pl.DataFrame) -> list[str]:

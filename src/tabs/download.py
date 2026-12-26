@@ -8,7 +8,7 @@ from shiny.express import expressify, ui
 
 from ..components import hint
 from ..constants import FIRST_COLS
-from ..data import GENDER_CHOICES, OCCUPATIONS, YEAR_MAX, YEAR_MIN, lf
+from ..data import GENDER_CHOICES, OCCUPATIONS, YEAR_MAX, YEAR_MIN, full_lf
 from ..export import FORMATS, export_data
 from ..tables import as_great_table_html
 
@@ -53,7 +53,7 @@ def download_tab(app_input: Inputs) -> None:
     @reactive.calc
     def selection() -> pl.DataFrame:
         """Apply the filters; no occupations means all of them."""
-        rows = lf.filter(pl.col("year").is_between(*app_input.dl_year_range()))
+        rows = full_lf.filter(pl.col("year").is_between(*app_input.dl_year_range()))
         if occupations := app_input.dl_occupations():
             rows = rows.filter(pl.col("occupation").is_in(occupations))
         if (gender := app_input.dl_gender()) != "All":
