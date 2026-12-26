@@ -1,0 +1,23 @@
+name: Tests
+
+on:
+  pull_request:
+  workflow_call:  # sync_to_hub.yml runs the tests before every deployment
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        folder: [".", pipeline]
+    steps:
+      # main when deploying: the pipeline may just have added a new dataset.
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+      - uses: astral-sh/setup-uv@v7
+      - run: uv run --directory ${{ matrix.folder }} --frozen pytest

@@ -1,46 +1,41 @@
-"""Data loading, lazy frame, and data-derived input constants."""
+"""Load the dataset and derive the input choices the app uses."""
 
 from pathlib import Path
-from string import Template
 
 import polars as pl
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+MD_DIR = BASE_DIR / "md_files"
 
-INTRO_MD: str = (BASE_DIR / "md_files" / "intro.md").read_text(encoding="utf-8")
-
-_ABOUT_TEMPLATE: str = (BASE_DIR / "md_files" / "about.md").read_text(encoding="utf-8")
-
-DATA_PATH = BASE_DIR / "data" / "scb_months_lvl1.parquet"
-
-lf = (
-    pl.read_parquet(DATA_PATH)
+_df: pl.DataFrame = (
+    pl.read_parquet(BASE_DIR / "data" / "scb_months_lvl1.parquet")
     .rename({"sex": "gender"})
-    .with_columns(pl.col("month").str.strptime(pl.Date, "%Y-%b").alias("month_date"))
-    .lazy()
+    .with_columns(pl.col("month").str.to_date("%Y-%b").alias("month_date"))
 )
+lf: pl.LazyFrame = _df.lazy()
 
-# Query metadata in parallel using collect_all
-lf_occs = lf.select(pl.col("occupation").unique().sort())
-lf_genders = lf.select(pl.col("gender").unique().sort())
-lf_years = lf.select(pl.col("year").unique().sort())
-lf_months = lf.select(["month", "month_date"]).unique().sort("month_date")
+OCCUPATIONS: list[str] = _df["occupation"].unique().sort().to_list()
+GENDER_CHOICES: dict[str, str] = {
+    gender: gender.capitalize() for gender in _df["gender"].unique().sort()
+}
 
-_meta_dfs = pl.collect_all([lf_occs, lf_genders, lf_years, lf_months])
+YEARS: list[int] = _df["year"].unique().sort().to_list()
+YEAR_MIN, YEAR_MAX = YEARS[0], YEARS[-1]
+# Year range the employment charts start with.
+RECENT_YEARS: tuple[int, int] = (max(YEAR_MIN, YEAR_MAX - 3), YEAR_MAX)
+# Later years repeat this year's AI scores.
+LAST_AI_YEAR: int = _df.filter(~pl.col("daioe_carried_forward"))["year"].max()
 
-OCCS: list[str] = _meta_dfs[0].to_series().to_list()
-OCC_CHOICES: dict[str, str] = {o: o for o in OCCS}
-GENDERS: list[str] = _meta_dfs[1].to_series().to_list()
-YEARS: list[int] = _meta_dfs[2].to_series().to_list()
+_months = _df.sort("month_date")["month"]
+MONTH_EARLIEST, MONTH_LATEST = _months[0], _months[-1]
 
-_months_sorted = _meta_dfs[3]
-MONTH_EARLIEST: str = _months_sorted.head(1)["month"][0]
-MONTH_LATEST: str = _months_sorted.tail(1)["month"][0]
-
-YEAR_MIN: int = min(YEARS)
-YEAR_MAX: int = max(YEARS)
-
-ABOUT_MD: str = Template(_ABOUT_TEMPLATE).safe_substitute(
-    MONTH_EARLIEST=MONTH_EARLIEST,
-    MONTH_LATEST=MONTH_LATEST,
+INTRO_MD: str = (MD_DIR / "intro.md").read_text(encoding="utf-8")
+ABOUT_MD: str = (
+    (MD_DIR / "about.md")
+    .read_text(encoding="utf-8")
+    .format(
+        MONTH_EARLIEST=MONTH_EARLIEST,
+        MONTH_LATEST=MONTH_LATEST,
+        LAST_AI_YEAR=LAST_AI_YEAR,
+    )
 )

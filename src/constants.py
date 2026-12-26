@@ -1,4 +1,4 @@
-"""Domain constants shared across calcs, visuals, and utils."""
+"""Domain constants shared across the app."""
 
 METRICS: dict[str, str] = {
     "daioe_genai": "🧠 Generative AI",
@@ -14,24 +14,9 @@ METRICS: dict[str, str] = {
     "daioe_speechrec": "🎙️ Speech Recognition",
 }
 
-AI_WAVG_COLS: list[str] = [
-    "daioe_genai_wavg",
-    "daioe_allapps_wavg",
-    "daioe_stratgames_wavg",
-    "daioe_videogames_wavg",
-    "daioe_imgrec_wavg",
-    "daioe_imgcompr_wavg",
-    "daioe_imggen_wavg",
-    "daioe_readcompr_wavg",
-    "daioe_lngmod_wavg",
-    "daioe_translat_wavg",
-    "daioe_speechrec_wavg",
-]
-
-AI_LABELS: dict[str, str] = {f"{k}_wavg": v for k, v in METRICS.items()}
-
-AI_LEVEL_COLS: list[str] = [c.replace("_wavg", "_Level_Exposure") for c in AI_WAVG_COLS]
-AI_PCTL_COLS: list[str] = [f"pctl_{c}" for c in AI_WAVG_COLS]
+AI_WAVG_COLS: list[str] = [f"{metric}_wavg" for metric in METRICS]
+AI_LEVEL_COLS: list[str] = [f"{metric}_Level_Exposure" for metric in METRICS]
+AI_PCTL_COLS: list[str] = [f"pctl_{metric}_wavg" for metric in METRICS]
 
 EXPOSURE_LABELS: dict[int, str] = {
     1: "Very Low",

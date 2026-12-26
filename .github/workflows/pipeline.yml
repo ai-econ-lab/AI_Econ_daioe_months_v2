@@ -1,0 +1,124 @@
+name: Update the data
+
+on:
+  schedule:
+    - cron: "0 0 * * *"  # daily at 00:00 UTC
+  push:
+    branches: [main]
+    paths:
+      - "pipeline/**"
+      - .github/workflows/pipeline.yml
+  workflow_dispatch:
+    inputs:
+      accept_revisions:
+        description: >-
+          Accept revised employment: publish even if SCB removed a figure, or
+          changed an occupation group by more than 10%, in a month already published
+        type: boolean
+        default: false
+
+# One run at a time, and never stop one halfway through publishing.
+concurrency:
+  group: pipeline
+
+permissions:
+  contents: write
+
+env:
+  DATASET: scb_months_lvl1.parquet
+  POLARS_MAX_THREADS: "4"
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - uses: astral-sh/setup-uv@v7
+
+      - name: Test the pipeline
+        run: uv run --directory pipeline --frozen pytest
+
+      - name: Pull the SCB employment data and add the DAIOE scores
+        run: uv run --directory pipeline --frozen python main.py
+
+      # Gate: if the dataset or the app's tests fail, the job stops before
+      # anything is committed, released or deployed.
+      - name: Check the dataset, and the app with it
+        env:
+          # Empty on scheduled and push runs, which have no inputs.
+          ACCEPT_REVISIONS: ${{ inputs.accept_revisions }}
+        run: |
+          options=()
+          if [ "${ACCEPT_REVISIONS}" = "true" ]; then
+            options+=(--accept-revisions)
+          fi
+          # Paths are relative to pipeline/, where the check runs.
+          uv run --directory pipeline --frozen python validate.py \
+            "data/${DATASET}" --previous "../data/${DATASET}" \
+            "${options[@]}"
+          cp "pipeline/data/${DATASET}" data/
+          uv run --directory pipeline --frozen pytest tests/test_validate.py
+          uv run --frozen pytest
+
+      - name: Commit the dataset if it changed
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add "data/${DATASET}"
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "chore: update the dataset"
+          git pull --rebase origin main
+          git push origin main
+
+      # Each change of the data gets its own release, which never changes again,
+      # so it can be cited. GitHub marks the newest one as Latest. The data are
+      # compared rather than the file hashes: group averages are summed in a
+      # non-deterministic order, so a rerun can change the last bit of a float
+      # (about 1e-16 relative). The 1e-12 tolerance ignores only that noise.
+      # The tag points at main's newest commit, which has this same file.
+      - name: Publish a dated release if the dataset changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # On its own line, so the run stops if GitHub cannot list the releases.
+          newest=$(gh release list --limit 1 --json tagName -q '.[].tagName')
+          if [ -n "${newest}" ]; then
+            gh release download --pattern "${DATASET}" --dir previous
+            changes=$(uv run --frozen python - "data/${DATASET}" "previous/${DATASET}" <<'EOF'
+          import sys
+          import polars as pl
+          from polars.testing import assert_frame_equal
+          new, old = map(pl.read_parquet, sys.argv[1:])
+          try:
+              assert_frame_equal(new, old, rel_tol=1e-12, abs_tol=1e-12)
+          except AssertionError as error:
+              print(error)
+          EOF
+            )
+            if [ -z "${changes}" ]; then
+              echo "The dataset is the same as in the latest release."
+              exit 0
+            fi
+            echo "The dataset changed: ${changes}"
+          fi
+
+          version=$(date -u +%F)
+          if gh release view "dataset-${version}" >/dev/null 2>&1; then
+            version="${version}-$(date -u +%H%M)"  # second change on one day
+          fi
+          gh release create "dataset-${version}" "data/${DATASET}" \
+            --target main --latest \
+            --title "Dataset ${version}" \
+            --notes "The dataset as of ${version}. This release does not change, so cite it for a fixed version."
+
+  deploy:
+    needs: update
+    uses: ./.github/workflows/sync_to_hub.yml
+    secrets:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}

@@ -1,10 +1,15 @@
 # ------------------------------- Builder Stage ------------------------------ #
+# The full image, not slim: multimark has no wheel and needs a C compiler.
 FROM python:3.14-bookworm AS builder
 
-# Install uv — statically linked binary, no apt dependencies needed
-COPY --from=ghcr.io/astral-sh/uv:0.6 /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
 
-ENV UV_PROJECT_ENVIRONMENT=/app/.venv
+# Use the image's Python, and compile bytecode here because the app's user
+# cannot write to the environment at runtime.
+ENV UV_PROJECT_ENVIRONMENT=/app/.venv \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
 
 WORKDIR /app
 
@@ -15,38 +20,37 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project
 
 
-## ------------------------------ Production Stage ---------------------------- ##
+# ------------------------------ Production Stage ---------------------------- #
+# Same Debian release as the builder, so the compiled package keeps working.
 FROM python:3.14-slim-bookworm AS production
-
-WORKDIR /app
 
 # Install Chromium for kaleido PNG export (sandbox disabled by default in choreographer)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     chromium \
     && rm -rf /var/lib/apt/lists/*
 
-# Non-root runtime user (UID 1000, matching Hugging Face Spaces' expected user).
-RUN useradd --create-home --uid 1000 appuser
+# Hugging Face Spaces runs containers as user 1000
+RUN useradd --create-home --uid 1000 app
 
-# Environment set-up
+WORKDIR /app
+
 COPY --from=builder /app/.venv /app/.venv
-ENV PATH="/app/.venv/bin:$PATH"
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1
 
 # Copy only what the app needs at runtime
-COPY --chown=appuser:appuser app.py ./app.py
-COPY --chown=appuser:appuser src ./src
-COPY --chown=appuser:appuser md_files ./md_files
-COPY --chown=appuser:appuser data ./data
-COPY --chown=appuser:appuser logos ./logos
-COPY --chown=appuser:appuser _brand.yml ./_brand.yml
-COPY --chown=appuser:appuser README.md ./README.md
+COPY app.py _brand.yml ./
+COPY logos ./logos
+COPY md_files ./md_files
+COPY data ./data
+COPY src ./src
 
-USER appuser
-
-# HF Spaces ignores health checks, but this matters if deployed elsewhere (Cloud Run, ECS, etc.)
-HEALTHCHECK --interval=30s --timeout=3s --start-period=30s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:7860')"
+USER app
 
 # Requirement for deployment at hf
 EXPOSE 7860
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:7860/', timeout=4)"]
+
 CMD ["shiny", "run", "app.py", "--host", "0.0.0.0", "--port", "7860"]

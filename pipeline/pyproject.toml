@@ -1,0 +1,21 @@
+[project]
+name = "daioe-months-pipeline"
+version = "0.1.0"
+description = "Builds the app's dataset from monthly SCB employment and DAIOE AI exposure scores"
+requires-python = ">=3.14"
+dependencies = [
+    "polars>=1.40.1",
+    "pyscbwrapper>=0.1.2",
+]
+
+[dependency-groups]
+dev = ["pytest>=9.2.0"]
+# For the walkthroughs: uv run --group notebook jupyter lab
+notebook = ["jupyter>=1.1.1"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+extend = "../pyproject.toml"

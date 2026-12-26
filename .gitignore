@@ -7,6 +7,10 @@ wheels/
 *.egg-info
 
 .ruff_cache
+.pytest_cache
+
+# Pipeline output; the app's dataset in data/ is tracked
+pipeline/data/
 
 # Virtual environments
 .venv
