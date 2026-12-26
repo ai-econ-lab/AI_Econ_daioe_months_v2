@@ -10,41 +10,6 @@ pinned: false
 
 # DAIOE Monthly Explorer: Swedish Occupations
 
-A dashboard that combines monthly employment in Sweden with AI exposure scores, for the nine SSYK 2012 major occupation groups. You can look at one occupation, compare up to five, or download the data.
-
-**[Open the app](https://ai-econ-lab-months.hf.space)**. Its About tab explains the definitions and the limits of the data.
-
-## Data
-
-| Source | Content |
-| --- | --- |
-| [Labour Force Survey (AKU), SCB](https://www.statistikdatabasen.scb.se/pxweb/sv/ssd/START__AM__AM0401__AM0401I/NAKUSysselYrke2012M/) | Monthly employment by occupation and sex |
-| [DAIOE](https://ai-econlab.com/daioe/) | AI exposure scores by occupation, taken from the dataset of the [years explorer](https://github.com/ai-econ-lab/AI_Econ_daioe_years_v2) |
-
-Download the [newest dataset](https://github.com/ai-econ-lab/AI_Econ_daioe_months_v2/releases/latest/download/scb_months_lvl1.parquet) (Parquet). All versions are on the [releases page](https://github.com/ai-econ-lab/AI_Econ_daioe_months_v2/releases).
-
-## Development
-
-The project uses [uv](https://docs.astral.sh/uv/).
-
-```bash
-# Run the app
-uv run shiny run app.py --reload
-
-# Run the tests: the app, then the pipeline
-uv run pytest
-uv run --directory pipeline pytest
-
-# Lint and format
-uv tool run ruff check .
-uv tool run ruff format .
-
-# Rebuild the dataset, saved in pipeline/data/
-uv run --directory pipeline python main.py
-```
-
-## How the repository is set up
-
 ```mermaid
 flowchart TB
     accTitle: How the data and the app are updated
@@ -85,7 +50,42 @@ flowchart TB
     linkStyle default stroke:#7e7e7e
 ```
 
-Grey boxes are data and code, white boxes are steps, and purple boxes are what users see.
+Gray boxes are data and code, white boxes are steps, and purple boxes are what users see.
+
+A dashboard that combines monthly employment in Sweden with AI exposure scores, for the nine SSYK 2012 major occupation groups. You can look at one occupation, compare up to five, or download the data.
+
+**[Open the app](https://ai-econ-lab-months.hf.space)**. Its About tab explains the definitions and the limits of the data.
+
+## Data
+
+| Source | Content |
+| --- | --- |
+| [Labour Force Survey (AKU), SCB](https://www.statistikdatabasen.scb.se/pxweb/sv/ssd/START__AM__AM0401__AM0401I/NAKUSysselYrke2012M/) | Monthly employment by occupation and sex |
+| [DAIOE](https://ai-econlab.com/daioe/) | AI exposure scores by occupation, taken from the dataset of the [years explorer](https://github.com/ai-econ-lab/AI_Econ_daioe_years_v2) |
+
+Download the [newest dataset](https://github.com/ai-econ-lab/AI_Econ_daioe_months_v2/releases/latest/download/scb_months_lvl1.parquet) (Parquet). All versions are on the [releases page](https://github.com/ai-econ-lab/AI_Econ_daioe_months_v2/releases).
+
+## Development
+
+The project uses [uv](https://docs.astral.sh/uv/).
+
+```bash
+# Run the app
+uv run shiny run app.py --reload
+
+# Run the tests: the app, then the pipeline
+uv run pytest
+uv run --directory pipeline pytest
+
+# Lint and format
+uv tool run ruff check .
+uv tool run ruff format .
+
+# Rebuild the dataset, saved in pipeline/data/
+uv run --directory pipeline python main.py
+```
+
+## How the repository is set up
 
 - **Data:** every day, `pipeline.yml` rebuilds the dataset and checks it. If the data changed, it updates `data/` and publishes a new release.
 - **App:** every change to `main` is tested and then sent to the live app. To change something, open a pull request to `main`.
