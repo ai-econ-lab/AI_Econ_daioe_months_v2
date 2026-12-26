@@ -2,7 +2,7 @@
 
 import polars as pl
 
-from checks import DATE, KEY, REQUIRED
+from checks import CARRIED_FORWARD, DATE, KEY, REQUIRED
 
 # Repeats values from the stages' config files on purpose, so this check does not
 # share their mistakes.
@@ -16,7 +16,7 @@ def check_structure(df: pl.DataFrame) -> list[str]:
     missing = [column for column in REQUIRED if column not in df.columns]
     if missing:
         return [f"missing required columns: {missing}"]
-    return check_groups(df) + check_months(df)
+    return check_groups(df) + check_months(df) + check_carried_forward(df)
 
 
 def check_groups(df: pl.DataFrame) -> list[str]:
@@ -50,3 +50,13 @@ def check_months(df: pl.DataFrame) -> list[str]:
     if df.group_by("month").len()["len"].n_unique() > 1:
         failures.append("months do not all have the same number of rows")
     return failures
+
+
+def check_carried_forward(df: pl.DataFrame) -> list[str]:
+    """Check that every row says whether its scores are copies."""
+    carried = df[CARRIED_FORWARD]
+    if carried.dtype != pl.Boolean:
+        return [f"{CARRIED_FORWARD} is {carried.dtype}, expected Boolean"]
+    if carried.null_count():
+        return [f"{CARRIED_FORWARD}: {carried.null_count()} null values"]
+    return []

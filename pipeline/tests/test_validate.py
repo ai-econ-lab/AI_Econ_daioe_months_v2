@@ -28,7 +28,7 @@ def test_published_dataset_passes(dataset: pl.DataFrame) -> None:
     assert check_against_previous(dataset, dataset) == []
 
 
-@pytest.mark.parametrize("column", ["emp_count", "daioe_allapps_wavg"])
+@pytest.mark.parametrize("column", ["emp_count", "chg_3m", "daioe_carried_forward"])
 def test_missing_required_column_fails(dataset: pl.DataFrame, column: str) -> None:
     """Both checks report a missing column instead of crashing on it."""
     shorter = dataset.drop(column)
@@ -66,6 +66,18 @@ def test_missing_months_fail(dataset: pl.DataFrame) -> None:
     assert "number of rows" in failure
 
 
+def test_carried_forward_must_be_true_or_false(dataset: pl.DataFrame) -> None:
+    """Numbers and missing values are reported."""
+    flag = pl.col("daioe_carried_forward")
+    number = dataset.with_columns(flag.cast(pl.Float64))
+    missing = dataset.with_columns(pl.when(pl.col("year") > 2015).then(flag))
+    rows = dataset.filter(pl.col("year") == 2015).height
+    assert check_structure(number) == [
+        "daioe_carried_forward is Float64, expected Boolean"
+    ]
+    assert check_structure(missing) == [f"daioe_carried_forward: {rows} null values"]
+
+
 def test_impossible_values_fail(dataset: pl.DataFrame) -> None:
     """NaN, percentiles over 100 and levels over 5 are reported by column."""
     broken = dataset.with_columns(
@@ -83,13 +95,45 @@ def test_impossible_values_fail(dataset: pl.DataFrame) -> None:
 def test_implausible_employment_fails(dataset: pl.DataFrame) -> None:
     """Negative counts fail, and so do totals of overlapping categories."""
     count = pl.col("emp_count")
-    first = pl.int_range(pl.len()) == 0
-    negative = dataset.with_columns(
-        pl.when(first).then(-1.0).otherwise(count).alias("emp_count")
-    )
+    negative = dataset.with_columns(-count)
     tripled = dataset.with_columns(count * 2.7)
     assert "emp_count has negative values" in check_values(negative)
     assert any("total employment outside" in f for f in check_values(tripled))
+
+
+def in_month(month: str) -> pl.Expr:
+    """Select women in occupation group 6, SCB's smallest, in one month."""
+    row = {"code_1": "6", "sex": "women", "month": month}
+    return pl.all_horizontal(pl.col(name) == value for name, value in row.items())
+
+
+def test_changes_empty_at_the_start_of_a_year_fail(dataset: pl.DataFrame) -> None:
+    """Changes that stop at each January, as they once did, are reported."""
+    january = pl.col("month").str.ends_with("Jan")
+    broken = dataset.with_columns(pl.when(~january).then("chg_1m").alias("chg_1m"))
+    [failure] = check_values(broken)
+    assert failure.startswith("chg_1m: ")
+    assert "1 men 2016-Jan: None, expected" in failure
+
+
+@pytest.mark.parametrize("column", ["chg_3m", "pct_chg_6m"])
+def test_wrong_changes_fail(dataset: pl.DataFrame, column: str) -> None:
+    """A wrong change is reported, and so is one without an earlier month."""
+    later, first = in_month("2020-Jan"), in_month("2015-Jan")
+    wrong = pl.when(later | first).then(0.5).otherwise(column).alias(column)
+    [failure] = check_values(dataset.with_columns(wrong))
+    assert failure.startswith(f"{column}: 2 rows")
+    assert "6 women 2015-Jan: 0.5, expected None" in failure
+    assert "6 women 2020-Jan: 0.5, expected" in failure
+
+
+def test_percent_change_from_zero_must_be_missing(dataset: pl.DataFrame) -> None:
+    """After a month with zero jobs there is a change, but no percentage."""
+    zero = pl.when(in_month("2020-Jan")).then(0.0).otherwise("emp_count")
+    failures = check_values(dataset.with_columns(zero.alias("emp_count")))
+    [failure] = [f for f in failures if f.startswith("pct_chg_1m")]
+    assert "expected -100.0" in failure
+    assert failure.endswith("expected None)")
 
 
 def test_missing_scores_fail(dataset: pl.DataFrame) -> None:
@@ -110,24 +154,107 @@ def test_missing_scores_fail(dataset: pl.DataFrame) -> None:
 def test_older_dataset_fails(dataset: pl.DataFrame) -> None:
     """A dataset without the deployed data's latest month fails."""
     latest = dataset["month"][-1]
-    failures = check_against_previous(
+    [gone, older] = check_against_previous(
         dataset.filter(pl.col("month") != latest), dataset
     )
-    assert any(f"older than the deployed {latest}" in f for f in failures)
+    assert gone == "18 deployed rows are missing"
+    assert older.endswith(f"older than the deployed {latest}")
 
 
-def test_command_line_fails_on_a_broken_dataset(
+def test_new_months_and_figures_pass(dataset: pl.DataFrame) -> None:
+    """A new month may appear, and a suppressed figure may be published."""
+    latest = dataset["month"][-1]
+    figure = pl.when(~in_month("2020-Mar")).then("emp_count").alias("emp_count")
+    earlier = dataset.filter(pl.col("month") != latest).with_columns(figure)
+    assert check_against_previous(dataset, earlier) == []
+
+
+def test_lost_employment_fails(dataset: pl.DataFrame) -> None:
+    """A deployed figure may not go missing, also when revisions are accepted."""
+    figure = pl.when(~in_month("2020-Mar")).then("emp_count").alias("emp_count")
+    for accept in (False, True):
+        assert check_against_previous(
+            dataset.with_columns(figure), dataset, accept_revisions=accept
+        ) == [
+            (
+                "lost employment: 1 rows have no emp_count but do in the "
+                "deployed data (6 women 2020-Mar)"
+            )
+        ]
+
+
+def test_lost_scores_fail(dataset: pl.DataFrame) -> None:
+    """Scores may not disappear; new ones may appear."""
+    fewer = dataset.with_columns(
+        pl.when(pl.col("code_1") != "3")
+        .then("daioe_genai_avg")
+        .alias("daioe_genai_avg")
+    )
+    [failure] = check_against_previous(fewer, dataset)
+    assert failure.startswith("1 columns lack scores")
+    assert "daioe_genai_avg (" in failure
+    assert check_against_previous(dataset, fewer) == []
+
+
+def test_last_observed_year_may_not_go_back(dataset: pl.DataFrame) -> None:
+    """Fewer observed DAIOE years than deployed fail, and so do none at all."""
+    observed = dataset.filter(~pl.col("daioe_carried_forward"))["year"].max()
+    for first_carried, message in (
+        (2016, f"last observed DAIOE year 2015 is older than the deployed {observed}"),
+        (2015, "no year has observed DAIOE scores"),
+    ):
+        carried = dataset.with_columns(
+            (pl.col("year") >= first_carried).alias("daioe_carried_forward")
+        )
+        assert check_against_previous(carried, dataset) == [message]
+
+
+def test_deployed_data_of_the_old_pipeline_can_be_compared(
+    dataset: pl.DataFrame,
+) -> None:
+    """The old datasets lack daioe_carried_forward or have it as a number."""
+    flag = pl.col("daioe_carried_forward")
+    without = dataset.drop("daioe_carried_forward")
+    number = dataset.with_columns(flag.cast(pl.Float64))
+    older = dataset.with_columns(flag | (pl.col("year") > 2020))
+    assert check_against_previous(dataset, without) == []
+    assert check_against_previous(dataset, number) == []
+    [failure] = check_against_previous(older, number)
+    assert failure.startswith("last observed DAIOE year 2020 is older")
+
+
+def revise(dataset: pl.DataFrame, factor: float) -> pl.DataFrame:
+    """Return the dataset with group 2 multiplied by a factor in one month."""
+    group = (pl.col("code_1") == "2") & (pl.col("month") == "2020-Mar")
+    revised = pl.when(group).then(pl.col("emp_count") * factor).otherwise("emp_count")
+    return dataset.with_columns(revised.alias("emp_count"))
+
+
+def test_large_revisions_need_acceptance(dataset: pl.DataFrame) -> None:
+    """A change above 10% fails in either direction unless it is accepted."""
+    for factor, change in ((2, "+100%"), (0.8, "-20%")):
+        revised = revise(dataset, factor)
+        [failure] = check_against_previous(revised, dataset)
+        assert "in 1 occupation group-months" in failure
+        assert "2 in 2020-Mar" in failure
+        assert change in failure
+        assert check_against_previous(revised, dataset, accept_revisions=True) == []
+    assert check_against_previous(revise(dataset, 1.05), dataset) == []
+
+
+def test_command_line_accepts_revisions(
     dataset: pl.DataFrame, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The exit code decides whether the workflow goes on."""
-    dataset.write_parquet(tmp_path / "old.parquet")
-    dataset.drop("daioe_genai_avg").write_parquet(tmp_path / "new.parquet")
+    """The flag decides whether a consistently revised dataset passes."""
+    dataset.write_parquet(tmp_path / "new.parquet")
+    revise(dataset, 0.5).write_parquet(tmp_path / "old.parquet")
 
-    monkeypatch.setattr(sys, "argv", ["validate.py", f"{tmp_path}/new.parquet"])
-    main()
-    monkeypatch.setattr(
-        sys, "argv", [*sys.argv, "--previous", f"{tmp_path}/old.parquet"]
-    )
+    command = ["validate.py", f"{tmp_path}/new.parquet"]
+    command += ["--previous", f"{tmp_path}/old.parquet"]
+    monkeypatch.setattr(sys, "argv", command)
     with pytest.raises(SystemExit) as stopped:
         main()
     assert stopped.value.code == 1
+
+    monkeypatch.setattr(sys, "argv", [*command, "--accept-revisions"])
+    main()

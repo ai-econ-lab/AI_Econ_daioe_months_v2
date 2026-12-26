@@ -60,9 +60,8 @@ def add_changes(employment: pl.LazyFrame) -> pl.LazyFrame:
     """
     count = pl.col("emp_count")
     prior = {
-        months: count.shift(months).over(
-            "code_1", "sex", "occupation", "year", order_by="date"
-        )
+        # Not by year: January is compared with months of the year before.
+        months: count.shift(months).over("code_1", "sex", "occupation", order_by="date")
         for months in CHANGE_MONTHS
     }
     return employment.with_columns(

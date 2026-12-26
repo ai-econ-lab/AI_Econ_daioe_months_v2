@@ -63,6 +63,18 @@ def test_changes_compare_with_1_3_and_6_months_earlier() -> None:
     assert latest["pct_chg_6m"] == pytest.approx(100.0)
 
 
+def test_changes_cross_the_year_boundary() -> None:
+    """January is compared with December, and March with the year before too."""
+    values = ["1", "2", "4", "8", "16", "32", "64"]
+    out = changes(monthly(values, start=date(2015, 10, 1)))
+
+    assert out["month"].to_list()[2:4] == ["2015-Dec", "2016-Jan"]
+    assert out["chg_1m"].to_list() == [None, 1, 2, 4, 8, 16, 32]
+    assert out["chg_3m"].to_list() == [None, None, None, 7, 14, 28, 56]
+    assert out["chg_6m"].to_list() == [None] * 6 + [63]
+    assert out["pct_chg_1m"].to_list() == [None] + [100.0] * 6
+
+
 def test_changes_keep_groups_separate() -> None:
     """One group's first month is never compared with another group's last."""
     out = changes(pl.concat([monthly(["10", "11"]), monthly(["50", "40"], "women")]))

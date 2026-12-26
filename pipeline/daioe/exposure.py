@@ -22,20 +22,24 @@ def select_scores(daioe_lf: pl.LazyFrame) -> pl.LazyFrame:
     Returns
     -------
     pl.LazyFrame
-        One row per ``ssyk_code`` and ``year``, with ``weight_sum`` and all
-        ``daioe_*`` and ``pctl_daioe_*`` columns.
+        One row per ``ssyk_code`` and ``year``, with ``weight_sum``, all
+        ``daioe_*`` and ``pctl_daioe_*`` scores, and ``daioe_carried_forward``,
+        which is true for years whose scores the yearly pipeline repeated.
 
     """
-    scores = cs.starts_with("daioe_", "pctl_daioe_")
+    # Numeric columns only: daioe_carried_forward is true or false, not a score.
+    scores = cs.starts_with("daioe_") & cs.numeric()
+    percentiles = cs.starts_with("pctl_daioe_")
     return (
         daioe_lf.filter(pl.col("level") == SSYK_LEVEL)
         # NaN would make every average NaN, so treat it as missing.
-        .with_columns((scores & cs.float()).fill_nan(None))
+        .with_columns(((scores | percentiles) & cs.float()).fill_nan(None))
         .group_by("ssyk_code", "year")
         .agg(
             pl.col("weight_sum").mean().cast(pl.Int64),
-            cs.starts_with("daioe_").mean(),
-            cs.starts_with("pctl_daioe_").mean(),
+            scores.mean(),
+            percentiles.mean(),
+            pl.col("daioe_carried_forward").any(ignore_nulls=False),
         )
     )
 
@@ -60,7 +64,8 @@ def extend_daioe_years(
     Returns
     -------
     pl.LazyFrame
-        Scores through the latest SCB year.
+        Scores through the latest SCB year, with ``daioe_carried_forward`` true
+        for the added years.
 
     """
     daioe_max = scores.select(pl.max("year")).collect().item()
@@ -75,6 +80,7 @@ def extend_daioe_years(
         scores.filter(pl.col("year") == daioe_max)
         .drop("year")
         .join(pl.LazyFrame({"year": missing}), how="cross")
+        .with_columns(daioe_carried_forward=True)
         .select(scores.collect_schema().names())
     )
     return pl.concat([scores, extension], how="vertical")

@@ -8,6 +8,8 @@ listing every failed check.
 Usage, from pipeline/:
     uv run python validate.py ../data/scb_months_lvl1.parquet
     uv run python validate.py NEW.parquet --previous DEPLOYED.parquet
+
+Add --accept-revisions to allow large changes in employment already deployed.
 """
 
 import argparse
@@ -26,6 +28,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     parser.add_argument("path", type=Path, help="parquet file to validate")
     parser.add_argument("--previous", type=Path, help="currently deployed parquet")
+    parser.add_argument(
+        "--accept-revisions",
+        action="store_true",
+        help="allow large changes in employment already deployed",
+    )
     args = parser.parse_args()
 
     df = pl.read_parquet(args.path)
@@ -33,7 +40,11 @@ def main() -> None:
     if not failures:
         failures = check_values(df)
     if args.previous is not None:
-        failures += check_against_previous(df, pl.read_parquet(args.previous))
+        failures += check_against_previous(
+            df,
+            pl.read_parquet(args.previous),
+            accept_revisions=args.accept_revisions,
+        )
 
     if failures:
         print(f"FAILED: {len(failures)} check(s) on {args.path}")
