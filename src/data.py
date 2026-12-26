@@ -7,12 +7,50 @@ import polars as pl
 BASE_DIR = Path(__file__).resolve().parent.parent
 MD_DIR = BASE_DIR / "md_files"
 
+
+def add_totals(df: pl.DataFrame) -> pl.DataFrame:
+    """
+    Add a gender "All" with SCB's own totals and their changes.
+
+    SCB also publishes the total in months when the figure for men or women is too
+    uncertain to publish, so adding up the two would be too low.
+
+    Parameters
+    ----------
+    df : pl.DataFrame
+        The dataset, where ``emp_total`` is the same for both genders. Each
+        occupation has every month.
+
+    Returns
+    -------
+    pl.DataFrame
+        Input rows, followed by one row per occupation and month for "All".
+
+    """
+    total = pl.col("emp_total")
+    changes = []
+    for lag in (1, 3, 6):
+        earlier = total.shift(lag).over("occupation", order_by="month_date")
+        changes += [
+            (total - earlier).alias(f"chg_{lag}m"),
+            ((total / earlier.replace(0, None) - 1) * 100).alias(f"pct_chg_{lag}m"),
+        ]
+    totals = (
+        df.unique(["occupation", "month_date"], keep="first", maintain_order=True)
+        .with_columns(pl.lit("All").alias("gender"), total.alias("emp_count"))
+        .with_columns(changes)
+    )
+    return pl.concat([df, totals])
+
+
 _df: pl.DataFrame = (
     pl.read_parquet(BASE_DIR / "data" / "scb_months_lvl1.parquet")
     .rename({"sex": "gender"})
     .with_columns(pl.col("month").str.to_date("%Y-%b").alias("month_date"))
 )
-lf: pl.LazyFrame = _df.lazy()
+# The dataset itself, for the Download tab; the other tabs also need the totals.
+full_lf: pl.LazyFrame = _df.lazy()
+lf: pl.LazyFrame = add_totals(_df).lazy()
 
 OCCUPATIONS: list[str] = _df["occupation"].unique().sort().to_list()
 GENDER_CHOICES: dict[str, str] = {

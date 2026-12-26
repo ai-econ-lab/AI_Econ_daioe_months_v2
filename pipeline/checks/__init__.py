@@ -15,6 +15,7 @@ REQUIRED = [
     "occupation",
     "year",
     "emp_count",
+    "emp_total",
     *CHANGES,
     GUARD_METRIC,
     CARRIED_FORWARD,

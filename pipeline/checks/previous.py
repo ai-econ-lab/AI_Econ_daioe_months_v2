@@ -65,20 +65,25 @@ def check_scores(df: pl.DataFrame, previous: pl.DataFrame) -> list[str]:
 
 
 def check_lost_employment(df: pl.DataFrame, previous: pl.DataFrame) -> list[str]:
-    """Check that no deployed employment figure has become missing."""
-    lost = (
-        previous.filter(pl.col("emp_count").is_not_null())
-        .join(df.filter(pl.col("emp_count").is_null()), on=KEY, how="semi")
-        .sort("code_1", "sex", DATE)
-    )
-    if lost.is_empty():
-        return []
-    examples = "; ".join(" ".join(row) for row in lost.head(EXAMPLES)[KEY].rows())
-    message = (
-        f"lost employment: {lost.height} rows have no emp_count but do in the "
-        f"deployed data ({examples}). {HOW_TO_ACCEPT}"
-    )
-    return [message]
+    """Check that no deployed employment figure or total has become missing."""
+    failures = []
+    for column in ("emp_count", "emp_total"):
+        # The first datasets had no totals.
+        if column not in previous.columns:
+            continue
+        lost = (
+            previous.filter(pl.col(column).is_not_null())
+            .join(df.filter(pl.col(column).is_null()), on=KEY, how="semi")
+            .sort("code_1", "sex", DATE)
+        )
+        if lost.is_empty():
+            continue
+        examples = "; ".join(" ".join(row) for row in lost.head(EXAMPLES)[KEY].rows())
+        failures.append(
+            f"lost employment: {lost.height} rows have no {column} but do in the "
+            f"deployed data ({examples}). {HOW_TO_ACCEPT}"
+        )
+    return failures
 
 
 def check_revisions(df: pl.DataFrame, previous: pl.DataFrame) -> list[str]:

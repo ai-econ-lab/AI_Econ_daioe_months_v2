@@ -33,6 +33,7 @@ FIRST_COLS: list[str] = [
     "month",
     "gender",
     "emp_count",
+    "emp_total",
     "weight_sum",
     "chg_1m",
     "chg_3m",

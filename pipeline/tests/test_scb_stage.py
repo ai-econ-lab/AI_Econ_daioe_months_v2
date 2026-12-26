@@ -22,7 +22,8 @@ def test_stage_writes_the_table(output_path: Path) -> None:
     """The table is saved, and the data folder is created if needed."""
     stage.run_scb()
 
-    assert pl.read_parquet(output_path)["value"].to_list() == ["5.0", "6.5", ".."]
+    values = pl.read_parquet(output_path)["value"].to_list()
+    assert values == ["5.0", "6.5", "7.0", ".."]
 
 
 def test_stage_stops_without_data(

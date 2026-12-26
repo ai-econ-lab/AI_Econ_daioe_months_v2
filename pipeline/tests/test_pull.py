@@ -41,7 +41,7 @@ class FakeSCB:
             "Yrke": ["0000", "0002", "1"],
             "Tid": ["2015M01", "2015M04"],
             "ContentsCode": ["000000QN"],
-            "Kon": ["1", "2"],
+            "Kon": ["1", "2", "1+2"],
         }
         return {
             "query": [
@@ -54,6 +54,7 @@ class FakeSCB:
         """Return employment in an order that is not the output's."""
         return {
             "data": [
+                {"key": ["SYSTOT", "1", "1+2", "2015M01"], "values": ["7.0"]},
                 {"key": ["SYSTOT", "1", "2", "2015M01"], "values": [".."]},
                 {"key": ["SYSTOT", "1", "1", "2015M04"], "values": ["6.5"]},
                 {"key": ["SYSTOT", "1", "1", "2015M01"], "values": ["5.0"]},
@@ -75,7 +76,7 @@ def test_find_key_ignores_case_and_reports_missing_variables() -> None:
 def test_fetch_table_labels_codes_and_sorts_by_date(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The total and the unidentified go, and January comes before April."""
+    """All occupations and the unidentified go; January comes before April."""
     monkeypatch.setattr(pull, "SCB", FakeSCB)
 
     out = fetch_table(SPEC)
@@ -84,6 +85,7 @@ def test_fetch_table_labels_codes_and_sorts_by_date(
     assert out.rows() == [
         ("1", "men", "2015-Jan", "5.0", "Managers"),
         ("1", "men", "2015-Apr", "6.5", "Managers"),
+        ("1", "total", "2015-Jan", "7.0", "Managers"),
         ("1", "women", "2015-Jan", "..", "Managers"),
     ]
 
@@ -91,7 +93,7 @@ def test_fetch_table_labels_codes_and_sorts_by_date(
 def test_fetch_table_asks_for_one_degree_of_attachment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Only total employment is requested, without the total of both sexes."""
+    """Only total employment is requested, for men, women and both together."""
     created: list[FakeSCB] = []
 
     def create(*spec: str) -> FakeSCB:
@@ -107,7 +109,7 @@ def test_fetch_table_asks_for_one_degree_of_attachment(
         "occupation": ["All", "unidentifiable", "Managers"],
         "month": ["2015M01", "2015M04"],
         "observations": "Employed persons",
-        "sex": ["men", "women"],
+        "sex": ["men", "women", "total"],
     }
 
 

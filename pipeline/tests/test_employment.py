@@ -51,6 +51,35 @@ def test_suppressed_months_stay_missing() -> None:
     assert out["chg_3m"].to_list() == [None, None, None, 3]
 
 
+def test_scb_total_becomes_a_column() -> None:
+    """The total is kept when women are suppressed, and adds no rows."""
+    out = changes(
+        pl.concat(
+            [
+                monthly(["10", "11"]),
+                monthly(["5", ".."], "women"),
+                monthly(["15.1", "17"], "total"),
+                monthly(["8"], "total", code="2"),
+                monthly(["8"], code="2"),
+            ]
+        )
+    ).filter(code_1="1")
+
+    assert out.select("sex", "emp_count", "emp_total").rows() == [
+        ("men", 10, 15.1),
+        ("men", 11, 17),
+        ("women", 5, 15.1),
+        ("women", None, 17),
+    ]
+
+
+def test_suppressed_total_stays_missing() -> None:
+    """The total is not replaced by the sum of men and women."""
+    out = changes(pl.concat([monthly(["10"]), monthly([".."], "total")]))
+
+    assert out["emp_total"].to_list() == [None]
+
+
 def test_changes_compare_with_1_3_and_6_months_earlier() -> None:
     """The latest month is compared with the right earlier months."""
     out = changes(monthly(["100", "110", "120", "150", "160", "180", "200"]))

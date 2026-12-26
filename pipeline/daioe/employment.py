@@ -2,14 +2,15 @@
 
 import polars as pl
 
-from daioe.config import CHANGE_MONTHS
+from daioe.config import BOTH_SEXES, CHANGE_MONTHS
 
 
 def prepare_employment(scb_lf: pl.LazyFrame) -> pl.LazyFrame:
     """
     Turn SCB's text into numbers and dates, without the military.
 
-    Military occupations (codes starting with 0) have no DAIOE scores.
+    Military occupations (codes starting with 0) have no DAIOE scores. SCB's total
+    of men and women becomes a column, so adding up the rows counts nobody twice.
 
     Parameters
     ----------
@@ -21,11 +22,13 @@ def prepare_employment(scb_lf: pl.LazyFrame) -> pl.LazyFrame:
     -------
     pl.LazyFrame
         One row per occupation, sex and month, with ``year``, ``date`` and
-        ``emp_count`` in thousands. ``emp_count`` is null where SCB suppressed it.
+        ``emp_count`` in thousands, and ``emp_total`` for both sexes, repeated on
+        the rows of men and women. Both are null where SCB suppressed them.
 
     """
     date = pl.col("month").str.to_date("%Y-%b")
     value = pl.col("value").cast(pl.Float64, strict=False)
+    is_total = pl.col("sex") == BOTH_SEXES
     return (
         scb_lf.filter(~pl.col("code_1").str.starts_with("0"))
         .with_columns(date.dt.year().cast(pl.Int64).alias("year"), date.alias("date"))
@@ -36,6 +39,14 @@ def prepare_employment(scb_lf: pl.LazyFrame) -> pl.LazyFrame:
             # adding floats in a varying order, which would change the file.
             pl.when(value.count() > 0).then(value.sum()).round(6).alias("emp_count")
         )
+        .with_columns(
+            pl.col("emp_count")
+            .filter(is_total)
+            .first()
+            .over("code_1", "month")
+            .alias("emp_total")
+        )
+        .filter(~is_total)
     )
 
 

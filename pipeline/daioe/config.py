@@ -17,5 +17,8 @@ OUTPUT_PATH: Path = DATA_DIR / "scb_months_lvl1.parquet"
 # SCB publishes monthly employment for 1-digit occupations only.
 SSYK_LEVEL: str = "SSYK1"
 
+# SCB's label for men and women together.
+BOTH_SEXES: str = "total"
+
 # Months between the two figures of each employment change.
 CHANGE_MONTHS: tuple[int, ...] = (1, 3, 6)

@@ -17,7 +17,7 @@ This dashboard brings together monthly employment statistics from Statistics Swe
 - **Occupation level**: SSYK 2012 major groups (1-digit classification, 9 categories)
 - **Time range**: {MONTH_EARLIEST} to {MONTH_LATEST}, updated monthly
 - **Employment unit**: thousands of people (e.g. 150 = 150,000)
-- **Missing values**: where SCB suppresses an estimate for a small group in a month (so far only for women in the agricultural, horticultural, forestry and fishery group), the value is left blank, not shown as zero. The total for all genders then covers men only, so it looks lower in those months. The 3-month moving average uses the months that have a value
+- **Missing values**: where SCB suppresses an estimate for a small group in a month (so far only for women in the agricultural, horticultural, forestry and fishery group), the value is left blank, not shown as zero. The total for all genders is SCB's own figure, which SCB still publishes in those months. The 3-month moving average uses the months that have a value
 - **Exposure gaps**: DAIOE has no image comprehension scores for 2015, so that sub-domain is left out of the exposure charts for that year
 
 ---
@@ -45,6 +45,7 @@ Month-to-month or multi-month percentage change computed from absolute employmen
 
 - **AI scores after {LAST_AI_YEAR}**: {LAST_AI_YEAR} is the last year with DAIOE scores. Later years repeat the {LAST_AI_YEAR} scores.
 - AI exposure measures potential task-level exposure to AI capabilities. It is not a prediction of employment decline, job loss, or automation outcomes.
+- Employment figures are estimates from a sample survey. In 2025 and 2026, SCB's margin of error for an occupation group's total averaged about 4% of the total for the largest group and about 24% for agricultural, horticultural, forestry and fishery workers. Many monthly changes are smaller than that and can be chance.
 - Month-to-month employment changes are volatile and may reflect seasonal patterns, survey revisions, or reclassifications unrelated to AI adoption.
 - Percentile ranks are relative to other occupations in the dataset. A high rank does not imply a high absolute exposure score, and rankings may shift as new occupations or years are added.
 - SSYK 2012 major groups are broad; occupations within a group can vary considerably in their actual AI exposure.

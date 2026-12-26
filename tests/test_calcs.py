@@ -10,7 +10,6 @@ from src.calcs import (
     get_comparison_employment,
     get_occ_core,
     get_occ_employment,
-    sum_employment,
 )
 from src.constants import AI_LEVEL_COLS, AI_PCTL_COLS, AI_WAVG_COLS
 
@@ -21,47 +20,36 @@ NO_SCORE = "daioe_imgcompr_wavg"
 def lf() -> pl.LazyFrame:
     """Two occupations over five months; women cooks are suppressed in March."""
     rows = [
-        # occupation, month, gender, count, change, score
+        # occupation, month, gender, count, percent change, score
         ("Cooks", date(2023, 11, 1), "men", 90.0, None, 1.0),
         ("Cooks", date(2023, 12, 1), "men", 120.0, 30.0, 1.0),
-        ("Cooks", date(2024, 1, 1), "men", 150.0, 30.0, 1.0),
-        ("Cooks", date(2024, 2, 1), "men", 100.0, -50.0, 1.0),
+        ("Cooks", date(2024, 1, 1), "men", 150.0, 25.0, 1.0),
+        ("Cooks", date(2024, 2, 1), "men", 100.0, -33.0, 1.0),
         ("Cooks", date(2024, 3, 1), "men", 110.0, 10.0, 1.0),
         ("Cooks", date(2024, 1, 1), "women", 50.0, None, 1.0),
-        ("Cooks", date(2024, 2, 1), "women", 60.0, 10.0, 1.0),
+        ("Cooks", date(2024, 2, 1), "women", 60.0, 20.0, 1.0),
         ("Cooks", date(2024, 3, 1), "women", None, None, 1.0),
-        ("Kings", date(2024, 1, 1), "men", 7.0, 7.0, 5.0),
-        ("Kings", date(2024, 2, 1), "men", 8.0, 1.0, 5.0),
+        ("Cooks", date(2023, 12, 1), "All", 170.0, None, 1.0),
+        ("Cooks", date(2024, 1, 1), "All", 200.0, 18.0, 1.0),
+        ("Cooks", date(2024, 2, 1), "All", 160.0, -20.0, 1.0),
+        ("Cooks", date(2024, 3, 1), "All", 165.0, 3.0, 1.0),
+        ("Kings", date(2024, 1, 1), "men", 7.0, None, 5.0),
+        ("Kings", date(2024, 2, 1), "men", 8.0, 14.0, 5.0),
+        ("Kings", date(2024, 1, 1), "All", 7.0, None, 5.0),
+        ("Kings", date(2024, 2, 1), "All", 8.0, 14.0, 5.0),
     ]
-    names = ["occupation", "month_date", "gender", "emp_count", "chg_1m", "score"]
+    names = ["occupation", "month_date", "gender", "emp_count", "pct_chg_1m", "score"]
     df = pl.DataFrame(rows, schema=names, orient="row")
     return df.with_columns(
         pl.col("month_date").dt.year().cast(pl.Int64).alias("year"),
         pl.col("month_date").dt.strftime("%Y-%b").alias("month"),
-        *[pl.col("chg_1m").alias(f"chg_{lag}m") for lag in (3, 6)],
+        *[pl.col("pct_chg_1m").alias(f"pct_chg_{lag}m") for lag in (3, 6)],
         *[
             pl.when(pl.lit(NO_SCORE not in c)).then("score").alias(c)
             for c in AI_WAVG_COLS + AI_PCTL_COLS
         ],
         *[pl.col("score").alias(c) for c in AI_LEVEL_COLS],
     ).lazy()
-
-
-def test_percent_change_uses_summed_counts(lf: pl.LazyFrame) -> None:
-    """A group's change is relative to its earlier total."""
-    february = lf.filter(pl.col("month") == "2024-Feb", occupation="Cooks")
-    result = sum_employment(february, "occupation").collect().row(0, named=True)
-    assert result["emp_count"] == 160
-    assert result["chg_1m"] == -40
-    assert result["pct_chg_1m"] == -20
-
-
-def test_percent_change_from_zero_is_null(lf: pl.LazyFrame) -> None:
-    """Growth from zero has no percentage."""
-    kings = lf.filter(pl.col("month") == "2024-Jan", occupation="Kings")
-    result = sum_employment(kings, "occupation").collect()
-    assert result["chg_1m"].item() == 7
-    assert result["pct_chg_1m"].item() is None
 
 
 def test_suppressed_month_is_null_not_zero(lf: pl.LazyFrame) -> None:
@@ -93,10 +81,10 @@ def test_smoothing_keeps_series_apart(lf: pl.LazyFrame) -> None:
 
 
 def test_gender_lines_are_added_to_the_total(lf: pl.LazyFrame) -> None:
-    """The total always covers both genders; chosen genders are extra series."""
+    """The total also covers suppressed women; chosen genders are extra series."""
     total = get_occ_employment(lf, "Cooks", (2024, 2024))
     assert total["gender"].unique().to_list() == ["All"]
-    assert total["emp_count"].to_list() == [200, 160, 110]
+    assert total["emp_count"].to_list() == [200, 160, 165]
     overlay = get_occ_employment(lf, "Cooks", (2024, 2024), ("women",))
     assert overlay.filter(gender="All").equals(total)
     assert overlay.filter(gender="Women")["emp_count"].to_list() == [50, 60, None]
@@ -108,7 +96,7 @@ def test_occ_core_uses_the_latest_month(lf: pl.LazyFrame) -> None:
     summary, _ = get_occ_core(lf, "Kings", 2024)
     assert summary["month"] == "2024-Feb"
     assert summary["emp_count"] == 8
-    assert summary["pct_chg_1m"] == pytest.approx(100 / 7)
+    assert summary["pct_chg_1m"] == 14
     assert get_occ_core(lf, "Cooks", 2023)[0]["month"] == "2023-Dec"
 
 
@@ -132,7 +120,7 @@ def test_comparison(lf: pl.LazyFrame) -> None:
     names = ["Kings", "Cooks"]
     summary, ranks = get_comp_year_data(lf, names, 2024, "All")
     assert summary.select("occupation", "emp_count").rows() == [
-        ("Cooks", 110),
+        ("Cooks", 165),
         ("Kings", 8),
     ]
     assert ranks.select("occupation", AI_PCTL_COLS[0]).rows() == [

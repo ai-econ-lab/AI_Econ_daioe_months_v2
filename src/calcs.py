@@ -11,63 +11,19 @@ from .constants import (
 )
 
 
-def _sum_or_null(column: str) -> pl.Expr:
-    """Sum a column, giving null (not 0) when the whole group is null."""
-    return pl.when(pl.col(column).is_not_null().any()).then(pl.col(column).sum())
-
-
-def _percent_change(lag: int) -> pl.Expr:
-    """Turn a group's summed change into a percentage of its earlier count."""
-    change = pl.col(f"chg_{lag}m")
-    earlier = pl.col("emp_count") - change
-    return pl.when(earlier != 0).then(change / earlier * 100)
-
-
-def sum_employment(
-    lf: pl.LazyFrame,
-    by: str,
-    lags: tuple[int, ...] = (1,),
-) -> pl.LazyFrame:
-    """
-    Sum monthly employment by group and work out its change over 1, 3 or 6 months.
-
-    Percentages come from the summed counts, not from averaging the rows'
-    own percentages. A month that SCB suppresses for the whole group is null.
-
-    Parameters
-    ----------
-    lf : pl.LazyFrame
-        Dataset rows with ``emp_count`` and ``chg_<lag>m`` columns.
-    by : str
-        Column to group by, next to the month.
-    lags : tuple[int, ...]
-        Number of months to look back.
-
-    Returns
-    -------
-    pl.LazyFrame
-        The group column, ``year``, ``month``, ``month_date``, ``emp_count``,
-        and ``chg_<lag>m`` and ``pct_chg_<lag>m`` for every lag.
-
-    """
-    return (
-        lf.group_by(by, "year", "month", "month_date")
-        .agg(
-            _sum_or_null("emp_count"),
-            *[_sum_or_null(f"chg_{lag}m") for lag in lags],
-        )
-        .with_columns(_percent_change(lag).alias(f"pct_chg_{lag}m") for lag in lags)
-        .sort(by, "month_date")
-    )
-
-
 def _latest_month(rows: pl.LazyFrame) -> pl.LazyFrame:
-    """Sum employment per occupation for the last month in the rows."""
-    last = pl.col("month_date").max().over("occupation")
-    return sum_employment(
-        rows.filter(pl.col("month_date") == last),
-        "occupation",
-        lags=(1, 3, 6),
+    """Get each occupation's employment and its changes in its last month."""
+    return (
+        rows.filter(
+            pl.col("month_date") == pl.col("month_date").max().over("occupation"),
+        )
+        .select(
+            "occupation",
+            "month",
+            "emp_count",
+            *[f"pct_chg_{lag}m" for lag in (1, 3, 6)],
+        )
+        .sort("occupation")
     )
 
 
@@ -79,19 +35,19 @@ def _trend(
     smooth: bool,
 ) -> pl.LazyFrame:
     """
-    Get monthly employment per group, as a 3-month moving average if asked.
+    Get monthly employment per series, as a 3-month moving average if asked.
 
     The average is taken before the years are filtered, so the first months in
     the range also use the months before them.
     """
-    trend = sum_employment(rows, by)
+    trend = rows.select(by, "year", "month", "month_date", "emp_count", "pct_chg_1m")
     if smooth:
         trend = trend.with_columns(
             pl.col("emp_count", "pct_chg_1m")
             .rolling_mean(window_size=3, min_samples=1)
             .over(by, order_by="month_date"),
         )
-    return trend.filter(pl.col("year").is_between(*year_range))
+    return trend.filter(pl.col("year").is_between(*year_range)).sort(by, "month_date")
 
 
 def _exposure_by_domain(row: dict[str, float | None]) -> pl.DataFrame:
@@ -149,16 +105,16 @@ def get_occ_core(
     Returns
     -------
     tuple[dict | None, pl.DataFrame]
-        The year's last month (``month``, ``emp_count``, ``pct_chg_1m``,
-        ``pct_chg_3m`` and more), or None without data; and the exposure with
-        columns ``domain``, ``score``, ``level``, ``level_label`` and
-        ``percentile``.
+        Both genders in the year's last month (``month``, ``emp_count``,
+        ``pct_chg_1m``, ``pct_chg_3m`` and more), or None without data; and the
+        exposure with columns ``domain``, ``score``, ``level``, ``level_label``
+        and ``percentile``.
 
     """
     rows = lf.filter(pl.col("occupation") == occupation, pl.col("year") == year)
     summary, exposure = pl.collect_all(
         [
-            _latest_month(rows),
+            _latest_month(rows.filter(pl.col("gender") == "All")),
             rows.select(AI_WAVG_COLS + AI_LEVEL_COLS + AI_PCTL_COLS).head(1),
         ],
     )
@@ -197,30 +153,16 @@ def get_occ_employment(
     Returns
     -------
     pl.DataFrame
-        The columns of ``sum_employment``, where ``gender`` is "All" for the
-        total and for example "Women" for an extra series.
+        Columns ``gender``, ``year``, ``month``, ``month_date``, ``emp_count``
+        and ``pct_chg_1m``, where ``gender`` is "All" for the total and for
+        example "Women" for an extra series.
 
     """
-    rows = lf.filter(pl.col("occupation") == occupation)
-    series = pl.concat(
-        [
-            rows.with_columns(pl.lit("All").alias("gender")),
-            rows.filter(pl.col("gender").is_in(extra_genders)).with_columns(
-                pl.col("gender").str.to_titlecase(),
-            ),
-        ],
-    )
-    return _trend(series, "gender", year_range, smooth=smooth).collect()
-
-
-def _compared_rows(
-    lf: pl.LazyFrame,
-    occupations: list[str],
-    gender: str,
-) -> pl.LazyFrame:
-    """Keep the selected occupations and gender, where "All" keeps both genders."""
-    rows = lf.filter(pl.col("occupation").is_in(occupations))
-    return rows if gender == "All" else rows.filter(pl.col("gender") == gender)
+    rows = lf.filter(
+        pl.col("occupation") == occupation,
+        pl.col("gender").is_in(["All", *extra_genders]),
+    ).with_columns(pl.col("gender").str.to_titlecase())
+    return _trend(rows, "gender", year_range, smooth=smooth).collect()
 
 
 def get_comparison_employment(
@@ -232,7 +174,10 @@ def get_comparison_employment(
     smooth: bool = False,
 ) -> pl.DataFrame:
     """Get monthly employment per occupation; see ``get_occ_employment``."""
-    rows = _compared_rows(lf, occupations, gender)
+    rows = lf.filter(
+        pl.col("occupation").is_in(occupations),
+        pl.col("gender") == gender,
+    )
     return _trend(rows, "occupation", year_range, smooth=smooth).collect()
 
 
@@ -252,7 +197,7 @@ def get_comp_year_data(
     occupations, year
         The selected occupation names and year.
     gender : str
-        A gender, or "All"; does not affect AI exposure.
+        A gender, or "All" for both; does not affect AI exposure.
 
     Returns
     -------
@@ -261,15 +206,15 @@ def get_comp_year_data(
         and the AI percentile ranks, each with ``occupation``.
 
     """
-    rows = _compared_rows(lf, occupations, gender).filter(pl.col("year") == year)
+    rows = lf.filter(
+        pl.col("occupation").is_in(occupations),
+        pl.col("gender") == gender,
+        pl.col("year") == year,
+    )
     return tuple(
         pl.collect_all(
             [
-                _latest_month(rows).select(
-                    "occupation",
-                    "emp_count",
-                    *[f"pct_chg_{lag}m" for lag in (1, 3, 6)],
-                ),
+                _latest_month(rows).drop("month"),
                 rows.select("occupation", *AI_PCTL_COLS).unique().sort("occupation"),
             ],
         ),
