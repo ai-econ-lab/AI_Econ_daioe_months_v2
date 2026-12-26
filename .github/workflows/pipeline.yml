@@ -31,6 +31,7 @@ env:
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 15  # stops a download that never answers
     steps:
       - uses: actions/checkout@v6
         with:
