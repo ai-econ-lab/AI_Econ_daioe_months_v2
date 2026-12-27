@@ -110,9 +110,9 @@ jobs:
           fi
 
           version=$(date -u +%F-%H%M)  # UTC date and time
-          gh release create "dataset-${version}" "data/${DATASET}" \
+          gh release create "monthly-employment-ai-exposure-${version}" "data/${DATASET}" \
             --target main --latest \
-            --title "Dataset ${version}" \
+            --title "Monthly Employment and AI Exposure in Sweden, ${version}" \
             --notes "The dataset as of ${version}. This release does not change, so cite it for a fixed version."
 
   deploy:
