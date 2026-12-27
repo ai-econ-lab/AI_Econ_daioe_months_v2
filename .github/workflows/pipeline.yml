@@ -63,18 +63,32 @@ jobs:
           uv run --directory pipeline --frozen pytest tests/test_validate.py
           uv run --frozen pytest
 
+      # A commit made through GitHub's API is signed by GitHub, so the release
+      # below points at a signed commit. A plain `git commit` here would not be.
       - name: Commit the dataset if it changed
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git config user.name  "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add "data/${DATASET}"
-          if git diff --cached --quiet; then
+          set -euo pipefail
+          if git diff --quiet -- "data/${DATASET}"; then
             echo "No changes to commit."
             exit 0
           fi
-          git commit -m "chore: update the dataset"
-          git pull --rebase origin main
-          git push origin main
+          head=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          base64 -w0 "data/${DATASET}" > "${RUNNER_TEMP}/dataset.b64"
+          jq -n --rawfile contents "${RUNNER_TEMP}/dataset.b64" \
+            --arg repo "${GITHUB_REPOSITORY}" --arg head "${head}" \
+            --arg path "data/${DATASET}" '{
+              query: "mutation($input: CreateCommitOnBranchInput!) {
+                createCommitOnBranch(input: $input) { commit { oid } } }",
+              variables: {input: {
+                branch: {repositoryNameWithOwner: $repo, branchName: "main"},
+                expectedHeadOid: $head,
+                message: {headline: "chore: update the dataset"},
+                fileChanges: {additions: [{path: $path, contents: $contents}]}
+              }}}' > "${RUNNER_TEMP}/commit.json"
+          gh api graphql --input "${RUNNER_TEMP}/commit.json" \
+            --jq '"Committed " + .data.createCommitOnBranch.commit.oid'
 
       # Each change of the data gets its own release, which never changes again,
       # so it can be cited. GitHub marks the newest one as Latest. The data are
@@ -110,10 +124,24 @@ jobs:
           fi
 
           version=$(date -u +%F-%H%M)  # UTC date and time
+          {
+            echo "Monthly employment and AI exposure in Sweden as of ${version}. This release does not change, so cite it for a fixed version."
+            echo
+            echo "## Changelog"
+            echo
+            if [ -n "${newest}" ]; then
+              echo "Changes since the version of ${newest#monthly-employment-ai-exposure-}:"
+              echo
+              uv run --frozen python pipeline/changelog.py \
+                "data/${DATASET}" "previous/${DATASET}"
+            else
+              echo "This is the first release."
+            fi
+          } > notes.md
           gh release create "monthly-employment-ai-exposure-${version}" "data/${DATASET}" \
             --target main --latest \
             --title "Monthly Employment and AI Exposure in Sweden, ${version}" \
-            --notes "The dataset as of ${version}. This release does not change, so cite it for a fixed version."
+            --notes-file notes.md
 
   deploy:
     needs: update
